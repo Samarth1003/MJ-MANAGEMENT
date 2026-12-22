@@ -17,6 +17,8 @@ export const ALLOWED_EMAILS = allowedEmailsRaw
   : [];
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey);
+export const isAuthRequired =
+  isSupabaseConfigured && import.meta.env.VITE_REQUIRE_AUTH === 'true';
 
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseKey, {

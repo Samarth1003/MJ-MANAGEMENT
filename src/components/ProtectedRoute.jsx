@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { isEmailAllowed, isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isAuthRequired, isEmailAllowed, supabase } from '../lib/supabase';
 import { AuthGate } from './AuthGate';
 
 export function ProtectedRoute({ siteName, siteTagline, children }) {
-  const [checking, setChecking] = useState(isSupabaseConfigured);
+  const [checking, setChecking] = useState(isAuthRequired);
   const [user, setUser] = useState(null);
   const [authError, setAuthError] = useState('');
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return undefined;
+    if (!isAuthRequired || !supabase) return undefined;
     let mounted = true;
 
     const validateCurrentUser = async () => {
@@ -53,7 +53,7 @@ export function ProtectedRoute({ siteName, siteTagline, children }) {
     };
   }, []);
 
-  if (!isSupabaseConfigured) {
+  if (!isAuthRequired) {
     return children({ user: null, isCloudAuth: false });
   }
 
