@@ -7,11 +7,15 @@ import {
   X,
   Building2,
   CheckCircle2,
+  LogOut,
+  ShieldCheck,
 } from 'lucide-react';
 import { ACCENT_PALETTES, createDefaultData } from './data/initialData';
 import { formatCurrency, makeId, summarizePortfolio } from './utils/calculations';
 import { OverviewView } from './components/OverviewView';
 import { CompanyView } from './components/CompanyView';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { supabase } from './lib/supabase';
 import {
   CompanyModal,
   LedgerEntryModal,
@@ -22,7 +26,24 @@ import {
 
 const STORAGE_KEY = 'mj_trading_hub_ledger_v1';
 
+function getInitialRoute() {
+  const hash = window.location.hash || '';
+  if (hash.startsWith('#/company/')) {
+    return hash.replace('#/company/', '').trim() || 'overview';
+  }
+  return 'overview';
+}
+
 export default function App() {
+  const defaultMeta = useMemo(() => createDefaultData(), []);
+  return (
+    <ProtectedRoute siteName={defaultMeta.siteName} siteTagline={defaultMeta.siteTagline}>
+      {({ user, isCloudAuth }) => <TradingDashboard user={user} isCloudAuth={isCloudAuth} />}
+    </ProtectedRoute>
+  );
+}
+
+function TradingDashboard({ user, isCloudAuth }) {
   const [data, setData] = useState(() => {
     try {
       const cached = localStorage.getItem(STORAGE_KEY);
@@ -38,22 +59,85 @@ export default function App() {
     return createDefaultData();
   });
 
-  const [selectedView, setSelectedView] = useState('overview'); // 'overview' | companyId
+  const [selectedView, setSelectedViewState] = useState(() => getInitialRoute()); // 'overview' | companyId
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [syncStatus, setSyncStatus] = useState('Ready');
+  const [syncStatus, setSyncStatus] = useState(isCloudAuth ? 'Syncing cloud...' : 'Ready');
   const [toast, setToast] = useState(null);
   const [modal, setModal] = useState(null);
   const hydratedRef = useRef(false);
   const serverApiAvailableRef = useRef(false);
+
+  const setSelectedView = (view) => {
+    setSelectedViewState(view);
+    const nextHash = view === 'overview' ? '#/overview' : `#/company/${view}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
+  useEffect(() => {
+    const onHashChange = () => setSelectedViewState(getInitialRoute());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const showToast = (msg) => {
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
   };
 
-  // Load persisted server data on startup if a Node backend is present
+  // Load persisted data (Supabase Cloud DB when authenticated, otherwise local Node server / browser)
   useEffect(() => {
     let active = true;
+
+    if (isCloudAuth && user && supabase) {
+      (async () => {
+        try {
+          const { data: row, error } = await supabase
+            .from('trading_ledgers')
+            .select('data')
+            .eq('user_id', user.id)
+            .maybeSingle();
+
+          if (!active) return;
+
+          if (error) {
+            setSyncStatus('Cloud load error (using local)');
+            hydratedRef.current = true;
+            return;
+          }
+
+          if (row?.data && Array.isArray(row.data.companies)) {
+            setData(row.data);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(row.data));
+            setSyncStatus('Cloud synced');
+          } else {
+            // Seed user's cloud ledger on first sign-in
+            const { error: insertErr } = await supabase.from('trading_ledgers').upsert(
+              {
+                user_id: user.id,
+                site_name: data.siteName,
+                site_tagline: data.siteTagline,
+                currency: data.currency,
+                data,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'user_id' }
+            );
+            if (!active) return;
+            setSyncStatus(insertErr ? 'Cloud sync pending' : 'Cloud synced');
+          }
+        } catch {
+          if (active) setSyncStatus('Saved in browser');
+        } finally {
+          hydratedRef.current = true;
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }
+
     fetch('/api/data')
       .then((res) => {
         const contentType = res.headers.get('content-type') || '';
@@ -80,7 +164,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isCloudAuth, user?.id]);
 
   // Auto-save whenever data changes
   useEffect(() => {
@@ -90,7 +174,28 @@ export default function App() {
       // ignore storage quota errors
     }
 
-    if (!hydratedRef.current || !serverApiAvailableRef.current) return;
+    if (!hydratedRef.current) return;
+
+    if (isCloudAuth && user && supabase) {
+      setSyncStatus('Syncing...');
+      const timer = setTimeout(async () => {
+        const { error } = await supabase.from('trading_ledgers').upsert(
+          {
+            user_id: user.id,
+            site_name: data.siteName,
+            site_tagline: data.siteTagline,
+            currency: data.currency,
+            data,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id' }
+        );
+        setSyncStatus(error ? 'Cloud sync error' : 'Cloud synced');
+      }, 400);
+      return () => clearTimeout(timer);
+    }
+
+    if (!serverApiAvailableRef.current) return;
     const timer = setTimeout(() => {
       fetch('/api/data', {
         method: 'PUT',
@@ -106,7 +211,7 @@ export default function App() {
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [data]);
+  }, [data, isCloudAuth, user?.id]);
 
   const portfolio = useMemo(() => summarizePortfolio(data.companies), [data.companies]);
 
@@ -452,6 +557,16 @@ export default function App() {
               <span className="sync-dot" />
               <span>{syncStatus}</span>
             </div>
+            {isCloudAuth && user && (
+              <div className="sync-pill" style={{ color: '#cbd5e1', justifyContent: 'space-between' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <ShieldCheck size={14} color="#10b981" style={{ flexShrink: 0 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {user.email}
+                  </span>
+                </span>
+              </div>
+            )}
             <button
               type="button"
               className="nav-item"
@@ -465,6 +580,19 @@ export default function App() {
                 <span>Website Name &amp; Backup</span>
               </span>
             </button>
+            {isCloudAuth && supabase && (
+              <button
+                type="button"
+                className="nav-item"
+                style={{ color: '#fda4af' }}
+                onClick={() => supabase.auth.signOut()}
+              >
+                <span className="nav-item-left">
+                  <LogOut size={16} />
+                  <span>Sign Out</span>
+                </span>
+              </button>
+            )}
           </div>
         </aside>
 
