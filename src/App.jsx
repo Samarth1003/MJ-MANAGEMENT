@@ -44,17 +44,23 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const [modal, setModal] = useState(null);
   const hydratedRef = useRef(false);
+  const serverApiAvailableRef = useRef(false);
 
   const showToast = (msg) => {
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
   };
 
-  // Load persisted server data on startup if present
+  // Load persisted server data on startup if a Node backend is present
   useEffect(() => {
     let active = true;
     fetch('/api/data')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) return null;
+        serverApiAvailableRef.current = true;
+        return res.json();
+      })
       .then((payload) => {
         if (!active) return;
         if (payload?.exists && payload.data && Array.isArray(payload.data.companies)) {
@@ -62,11 +68,11 @@ export default function App() {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(payload.data));
           setSyncStatus('Synced with server');
         } else {
-          setSyncStatus('Auto-saved');
+          setSyncStatus(serverApiAvailableRef.current ? 'Auto-saved' : 'Saved in browser');
         }
       })
       .catch(() => {
-        if (active) setSyncStatus('Browser storage');
+        if (active) setSyncStatus('Saved in browser');
       })
       .finally(() => {
         hydratedRef.current = true;
@@ -84,7 +90,7 @@ export default function App() {
       // ignore storage quota errors
     }
 
-    if (!hydratedRef.current) return;
+    if (!hydratedRef.current || !serverApiAvailableRef.current) return;
     const timer = setTimeout(() => {
       fetch('/api/data', {
         method: 'PUT',
