@@ -108,11 +108,16 @@ function TradingDashboard({ user, isCloudAuth, onLogout }) {
             return;
           }
 
-          if (payload?.exists && payload.data && Array.isArray(payload.data.companies)) {
+          if (payload?.storageMode === 'browser') {
+            serverApiAvailableRef.current = false;
+            setSyncStatus(canEdit ? 'Saved in browser' : 'View Only (Browser)');
+          } else if (payload?.exists && payload.data && Array.isArray(payload.data.companies)) {
+            serverApiAvailableRef.current = true;
             setData(payload.data);
             localStorage.setItem(STORAGE_KEY, JSON.stringify(payload.data));
             setSyncStatus(canEdit ? 'Cloud synced' : 'Cloud synced (View Only)');
           } else if (canEdit) {
+            serverApiAvailableRef.current = true;
             const putRes = await fetch('/api/ledger', {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
@@ -150,7 +155,7 @@ function TradingDashboard({ user, isCloudAuth, onLogout }) {
       // ignore storage quota errors
     }
 
-    if (!hydratedRef.current || !isCloudAuth || !user || !canEdit) return;
+    if (!hydratedRef.current || !isCloudAuth || !user || !canEdit || !serverApiAvailableRef.current) return;
 
     setSyncStatus('Syncing...');
     const timer = setTimeout(async () => {
@@ -161,7 +166,12 @@ function TradingDashboard({ user, isCloudAuth, onLogout }) {
           credentials: 'include',
           body: JSON.stringify(data),
         });
-        setSyncStatus(res.ok ? 'Cloud synced' : 'Cloud sync error');
+        const body = await res.json().catch(() => null);
+        if (body?.storageMode === 'browser') {
+          setSyncStatus('Saved in browser');
+        } else {
+          setSyncStatus(res.ok ? 'Cloud synced' : 'Cloud sync error');
+        }
       } catch {
         setSyncStatus('Cloud sync error');
       }

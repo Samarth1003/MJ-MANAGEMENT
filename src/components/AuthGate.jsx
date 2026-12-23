@@ -5,6 +5,7 @@ export function AuthGate({ siteName, siteTagline, externalError, onAuthenticated
   const [email, setEmail] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(externalError || '');
   const [info, setInfo] = useState('');
@@ -29,6 +30,7 @@ export function AuthGate({ siteName, siteTagline, externalError, onAuthenticated
         setError(data.error || 'Could not send OTP.');
       } else {
         setOtpSent(true);
+        if (data.challengeToken) setChallengeToken(data.challengeToken);
         setInfo(data.message || `6-digit OTP sent to ${cleanEmail}.`);
       }
     } catch {
@@ -51,7 +53,7 @@ export function AuthGate({ siteName, siteTagline, externalError, onAuthenticated
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ email: cleanEmail, code: cleanCode }),
+        body: JSON.stringify({ email: cleanEmail, code: cleanCode, challengeToken }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.user) {

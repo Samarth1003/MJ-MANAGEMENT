@@ -3,6 +3,7 @@ import { X, UserPlus, Trash2, Shield, Eye, Pencil } from 'lucide-react';
 
 export function AdminUsersModal({ onClose, onToast }) {
   const [users, setUsers] = useState([]);
+  const [canManageInApp, setCanManageInApp] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -18,6 +19,7 @@ export function AdminUsersModal({ onClose, onToast }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load users');
       setUsers(data.users || []);
+      setCanManageInApp(data.canManageInApp !== false);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -116,51 +118,57 @@ export function AdminUsersModal({ onClose, onToast }) {
 
           {error && <div className="auth-alert auth-alert-error" style={{ marginBottom: 0 }}>{error}</div>}
 
-          <form
-            onSubmit={handleAddUser}
-            style={{
-              background: '#f8fafc',
-              border: '1px solid #e2e8f0',
-              borderRadius: 12,
-              padding: 14,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div className="form-grid-2">
-              <div className="field">
-                <label>User Email ID *</label>
-                <input
-                  type="email"
-                  required
-                  className="input"
-                  placeholder="staff@gmail.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>Name (Optional)</label>
-                <input
-                  className="input"
-                  placeholder="e.g. Rahul Accounts"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </div>
+          {!canManageInApp ? (
+            <div className="auth-alert" style={{ background: '#f8fafc', border: '1px solid #cbd5e1', color: '#334155', marginBottom: 0 }}>
+              Running in <strong>Simple Gmail-Only Mode</strong> (no database). To add or change Editors / Viewers, update <code>EDITOR_EMAILS</code> and <code>VIEWER_EMAILS</code> in Vercel Environment Variables (comma-separated).
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-              <select className="select" value={role} onChange={(e) => setRole(e.target.value)}>
-                <option value="viewer">View Only (Cannot Edit)</option>
-                <option value="editor">Editor (Can Add, Edit &amp; Pay)</option>
-                <option value="admin">Co-Admin (Full Access)</option>
-              </select>
-              <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-                <UserPlus size={14} /> {saving ? 'Adding...' : 'Grant Access'}
-              </button>
-            </div>
-          </form>
+          ) : (
+            <form
+              onSubmit={handleAddUser}
+              style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: 12,
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div className="form-grid-2">
+                <div className="field">
+                  <label>User Email ID *</label>
+                  <input
+                    type="email"
+                    required
+                    className="input"
+                    placeholder="staff@gmail.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Name (Optional)</label>
+                  <input
+                    className="input"
+                    placeholder="e.g. Rahul Accounts"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <select className="select" value={role} onChange={(e) => setRole(e.target.value)}>
+                  <option value="viewer">View Only (Cannot Edit)</option>
+                  <option value="editor">Editor (Can Add, Edit &amp; Pay)</option>
+                  <option value="admin">Co-Admin (Full Access)</option>
+                </select>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+                  <UserPlus size={14} /> {saving ? 'Adding...' : 'Grant Access'}
+                </button>
+              </div>
+            </form>
+          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {loading ? (
@@ -195,6 +203,10 @@ export function AdminUsersModal({ onClose, onToast }) {
 
                   {u.isPrimaryAdmin ? (
                     <span className="status-badge status-paid">Full Admin</span>
+                  ) : u.fromEnv ? (
+                    <span className={`status-badge ${u.role === 'editor' ? 'status-paid' : 'status-partial'}`}>
+                      {u.role === 'editor' ? 'Can Edit (.env)' : 'View Only (.env)'}
+                    </span>
                   ) : (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <button
