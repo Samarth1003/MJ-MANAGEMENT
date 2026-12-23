@@ -45,3 +45,10 @@ alter table public.trading_ledgers enable row level security;
 revoke all on table public.app_users from anon, authenticated;
 revoke all on table public.otp_codes from anon, authenticated;
 revoke all on table public.trading_ledgers from anon, authenticated;
+
+-- Grant backend service_role full access to tables & identity sequences
+grant usage on schema public to service_role;
+grant all on table public.app_users to service_role;
+grant all on table public.otp_codes to service_role;
+grant all on table public.trading_ledgers to service_role;
+grant usage, select on all sequences in schema public to service_role;
