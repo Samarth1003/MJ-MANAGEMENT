@@ -9,13 +9,14 @@ import {
   CheckCircle2,
   LogOut,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { ACCENT_PALETTES, createDefaultData } from './data/initialData';
 import { formatCurrency, makeId, summarizePortfolio } from './utils/calculations';
 import { OverviewView } from './components/OverviewView';
 import { CompanyView } from './components/CompanyView';
 import { ProtectedRoute } from './components/ProtectedRoute';
-import { supabase } from './lib/supabase';
+import { AdminUsersModal } from './components/AdminUsersModal';
 import {
   CompanyModal,
   LedgerEntryModal,
@@ -38,12 +39,16 @@ export default function App() {
   const defaultMeta = useMemo(() => createDefaultData(), []);
   return (
     <ProtectedRoute siteName={defaultMeta.siteName} siteTagline={defaultMeta.siteTagline}>
-      {({ user, isCloudAuth }) => <TradingDashboard user={user} isCloudAuth={isCloudAuth} />}
+      {({ user, isCloudAuth, onLogout }) => (
+        <TradingDashboard user={user} isCloudAuth={isCloudAuth} onLogout={onLogout} />
+      )}
     </ProtectedRoute>
   );
 }
 
-function TradingDashboard({ user, isCloudAuth }) {
+function TradingDashboard({ user, isCloudAuth, onLogout }) {
+  const canEdit = user ? Boolean(user.canEdit) : true;
+  const isAdmin = user?.role === 'admin';
   const [data, setData] = useState(() => {
     try {
       const cached = localStorage.getItem(STORAGE_KEY);
@@ -86,49 +91,41 @@ function TradingDashboard({ user, isCloudAuth }) {
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
   };
 
-  // Load persisted data (Supabase Cloud DB when authenticated, otherwise local Node server / browser)
+  // Load persisted data from shared /api/ledger when authenticated, or browser storage in open preview
   useEffect(() => {
     let active = true;
 
-    if (isCloudAuth && user && supabase) {
+    if (isCloudAuth && user) {
       (async () => {
         try {
-          const { data: row, error } = await supabase
-            .from('trading_ledgers')
-            .select('data')
-            .eq('user_id', user.id)
-            .maybeSingle();
-
+          const res = await fetch('/api/ledger', { credentials: 'include' });
+          const payload = await res.json().catch(() => null);
           if (!active) return;
 
-          if (error) {
-            setSyncStatus('Cloud load error (using local)');
+          if (!res.ok) {
+            setSyncStatus('Cloud load error');
             hydratedRef.current = true;
             return;
           }
 
-          if (row?.data && Array.isArray(row.data.companies)) {
-            setData(row.data);
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(row.data));
-            setSyncStatus('Cloud synced');
-          } else {
-            // Seed user's cloud ledger on first sign-in
-            const { error: insertErr } = await supabase.from('trading_ledgers').upsert(
-              {
-                user_id: user.id,
-                site_name: data.siteName,
-                site_tagline: data.siteTagline,
-                currency: data.currency,
-                data,
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: 'user_id' }
-            );
+          if (payload?.exists && payload.data && Array.isArray(payload.data.companies)) {
+            setData(payload.data);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(payload.data));
+            setSyncStatus(canEdit ? 'Cloud synced' : 'Cloud synced (View Only)');
+          } else if (canEdit) {
+            const putRes = await fetch('/api/ledger', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify(data),
+            });
             if (!active) return;
-            setSyncStatus(insertErr ? 'Cloud sync pending' : 'Cloud synced');
+            setSyncStatus(putRes.ok ? 'Cloud synced' : 'Cloud sync pending');
+          } else {
+            setSyncStatus('Cloud synced (View Only)');
           }
         } catch {
-          if (active) setSyncStatus('Saved in browser');
+          if (active) setSyncStatus('Offline mode');
         } finally {
           hydratedRef.current = true;
         }
@@ -138,33 +135,12 @@ function TradingDashboard({ user, isCloudAuth }) {
       };
     }
 
-    fetch('/api/data')
-      .then((res) => {
-        const contentType = res.headers.get('content-type') || '';
-        if (!res.ok || !contentType.includes('application/json')) return null;
-        serverApiAvailableRef.current = true;
-        return res.json();
-      })
-      .then((payload) => {
-        if (!active) return;
-        if (payload?.exists && payload.data && Array.isArray(payload.data.companies)) {
-          setData(payload.data);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload.data));
-          setSyncStatus('Synced with server');
-        } else {
-          setSyncStatus(serverApiAvailableRef.current ? 'Auto-saved' : 'Saved in browser');
-        }
-      })
-      .catch(() => {
-        if (active) setSyncStatus('Saved in browser');
-      })
-      .finally(() => {
-        hydratedRef.current = true;
-      });
+    setSyncStatus('Saved in browser');
+    hydratedRef.current = true;
     return () => {
       active = false;
     };
-  }, [isCloudAuth, user?.id]);
+  }, [isCloudAuth, user?.email, canEdit]);
 
   // Auto-save whenever data changes
   useEffect(() => {
@@ -174,44 +150,25 @@ function TradingDashboard({ user, isCloudAuth }) {
       // ignore storage quota errors
     }
 
-    if (!hydratedRef.current) return;
+    if (!hydratedRef.current || !isCloudAuth || !user || !canEdit) return;
 
-    if (isCloudAuth && user && supabase) {
-      setSyncStatus('Syncing...');
-      const timer = setTimeout(async () => {
-        const { error } = await supabase.from('trading_ledgers').upsert(
-          {
-            user_id: user.id,
-            site_name: data.siteName,
-            site_tagline: data.siteTagline,
-            currency: data.currency,
-            data,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
-        setSyncStatus(error ? 'Cloud sync error' : 'Cloud synced');
-      }, 400);
-      return () => clearTimeout(timer);
-    }
-
-    if (!serverApiAvailableRef.current) return;
-    const timer = setTimeout(() => {
-      fetch('/api/data', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      })
-        .then((res) => {
-          if (res.ok) setSyncStatus('Synced with server');
-        })
-        .catch(() => {
-          setSyncStatus('Saved in browser');
+    setSyncStatus('Syncing...');
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/ledger', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(data),
         });
-    }, 250);
+        setSyncStatus(res.ok ? 'Cloud synced' : 'Cloud sync error');
+      } catch {
+        setSyncStatus('Cloud sync error');
+      }
+    }, 350);
 
     return () => clearTimeout(timer);
-  }, [data, isCloudAuth, user?.id]);
+  }, [data, isCloudAuth, user?.email, canEdit]);
 
   const portfolio = useMemo(() => summarizePortfolio(data.companies), [data.companies]);
 
@@ -478,13 +435,19 @@ function TradingDashboard({ user, isCloudAuth }) {
           {sidebarOpen ? <X size={16} /> : <Menu size={16} />} Menu
         </button>
         <strong className="brand-font">{data.siteName}</strong>
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          onClick={() => setModal({ type: 'company' })}
-        >
-          <Plus size={14} /> Company
-        </button>
+        {canEdit ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => setModal({ type: 'company' })}
+          >
+            <Plus size={14} /> Company
+          </button>
+        ) : (
+          <span className="tag-chip" style={{ background: '#1e293b', color: '#fde68a' }}>
+            View Only
+          </span>
+        )}
       </div>
 
       <div className="app-shell">
@@ -541,16 +504,18 @@ function TradingDashboard({ user, isCloudAuth }) {
             );
           })}
 
-          <button
-            type="button"
-            className="btn-add-company-side"
-            onClick={() => {
-              setModal({ type: 'company' });
-              setSidebarOpen(false);
-            }}
-          >
-            <Plus size={15} /> Add More Company
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="btn-add-company-side"
+              onClick={() => {
+                setModal({ type: 'company' });
+                setSidebarOpen(false);
+              }}
+            >
+              <Plus size={15} /> Add More Company
+            </button>
+          )}
 
           <div className="sidebar-footer">
             <div className="sync-pill">
@@ -559,33 +524,69 @@ function TradingDashboard({ user, isCloudAuth }) {
             </div>
             {isCloudAuth && user && (
               <div className="sync-pill" style={{ color: '#cbd5e1', justifyContent: 'space-between' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
                   <ShieldCheck size={14} color="#10b981" style={{ flexShrink: 0 }} />
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {user.email}
                   </span>
                 </span>
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: 6,
+                    background:
+                      user.role === 'admin'
+                        ? 'rgba(99, 102, 241, 0.35)'
+                        : user.role === 'editor'
+                          ? 'rgba(16, 185, 129, 0.25)'
+                          : 'rgba(245, 158, 11, 0.25)',
+                    color: '#fff',
+                    flexShrink: 0,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {user.role}
+                </span>
               </div>
             )}
-            <button
-              type="button"
-              className="nav-item"
-              onClick={() => {
-                setModal({ type: 'settings' });
-                setSidebarOpen(false);
-              }}
-            >
-              <span className="nav-item-left">
-                <Settings size={16} />
-                <span>Website Name &amp; Backup</span>
-              </span>
-            </button>
-            {isCloudAuth && supabase && (
+            {isAdmin && (
+              <button
+                type="button"
+                className="nav-item"
+                onClick={() => {
+                  setModal({ type: 'admin-users' });
+                  setSidebarOpen(false);
+                }}
+              >
+                <span className="nav-item-left">
+                  <Users size={16} />
+                  <span>Manage Users &amp; Rights</span>
+                </span>
+              </button>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                className="nav-item"
+                onClick={() => {
+                  setModal({ type: 'settings' });
+                  setSidebarOpen(false);
+                }}
+              >
+                <span className="nav-item-left">
+                  <Settings size={16} />
+                  <span>Website Name &amp; Backup</span>
+                </span>
+              </button>
+            )}
+            {isCloudAuth && (
               <button
                 type="button"
                 className="nav-item"
                 style={{ color: '#fda4af' }}
-                onClick={() => supabase.auth.signOut()}
+                onClick={onLogout}
               >
                 <span className="nav-item-left">
                   <LogOut size={16} />
@@ -601,6 +602,7 @@ function TradingDashboard({ user, isCloudAuth }) {
             <CompanyView
               company={activeCompany}
               currency={data.currency}
+              canEdit={canEdit}
               onEditCompany={() => setModal({ type: 'company', company: activeCompany })}
               onDeleteCompany={() => handleDeleteCompany(activeCompany)}
               onAddInvoice={() => setModal({ type: 'invoice', company: activeCompany })}
@@ -635,6 +637,7 @@ function TradingDashboard({ user, isCloudAuth }) {
               siteTagline={data.siteTagline}
               portfolio={portfolio}
               currency={data.currency}
+              canEdit={canEdit}
               onSelectCompany={(id) => setSelectedView(id)}
               onAddCompany={() => setModal({ type: 'company' })}
               onQuickAddInvoice={(company) => setModal({ type: 'invoice', company })}
@@ -711,6 +714,10 @@ function TradingDashboard({ user, isCloudAuth }) {
             handleRecordSellingPayment(modal.company.id, modal.buyer.id, modal.entry.id, payment)
           }
         />
+      )}
+
+      {modal?.type === 'admin-users' && isAdmin && (
+        <AdminUsersModal onClose={() => setModal(null)} onToast={showToast} />
       )}
 
       {modal?.type === 'settings' && (

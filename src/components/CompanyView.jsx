@@ -39,6 +39,7 @@ function StatusBadge({ status }) {
 export function CompanyView({
   company,
   currency,
+  canEdit = true,
   onEditCompany,
   onDeleteCompany,
   onAddInvoice,
@@ -131,17 +132,25 @@ export function CompanyView({
           <button type="button" className="btn" onClick={() => window.print()}>
             <Printer size={15} /> Print Ledger
           </button>
-          <button type="button" className="btn" onClick={onEditCompany}>
-            <Pencil size={15} /> Edit Company
-          </button>
-          {company.id !== 'classic-papers' && company.id !== 'viva-boards' && (
-            <button type="button" className="btn btn-danger-ghost" onClick={onDeleteCompany}>
-              <Trash2 size={15} /> Remove
-            </button>
+          {canEdit ? (
+            <>
+              <button type="button" className="btn" onClick={onEditCompany}>
+                <Pencil size={15} /> Edit Company
+              </button>
+              {company.id !== 'classic-papers' && company.id !== 'viva-boards' && (
+                <button type="button" className="btn btn-danger-ghost" onClick={onDeleteCompany}>
+                  <Trash2 size={15} /> Remove
+                </button>
+              )}
+              <button type="button" className="btn btn-primary" onClick={onAddInvoice}>
+                <Plus size={16} /> Add Monthly Invoice
+              </button>
+            </>
+          ) : (
+            <span className="tag-chip" style={{ background: '#fffbeb', color: '#b45309' }}>
+              View Only
+            </span>
           )}
-          <button type="button" className="btn btn-primary" onClick={onAddInvoice}>
-            <Plus size={16} /> Add Monthly Invoice
-          </button>
         </div>
       </div>
 
@@ -262,17 +271,19 @@ export function CompanyView({
             </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 8 }}>
-            {activeTab === 'selling' ? (
-              <button type="button" className="btn btn-primary btn-sm" onClick={onAddSellingTo}>
-                <Plus size={14} /> Add Selling To Company
-              </button>
-            ) : (
-              <button type="button" className="btn btn-primary btn-sm" onClick={onAddInvoice}>
-                <Plus size={14} /> Add Monthly Invoice
-              </button>
-            )}
-          </div>
+          {canEdit && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              {activeTab === 'selling' ? (
+                <button type="button" className="btn btn-primary btn-sm" onClick={onAddSellingTo}>
+                  <Plus size={14} /> Add Selling To Company
+                </button>
+              ) : (
+                <button type="button" className="btn btn-primary btn-sm" onClick={onAddInvoice}>
+                  <Plus size={14} /> Add Monthly Invoice
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* TAB 1: MONTHLY INVOICES */}
@@ -388,34 +399,38 @@ export function CompanyView({
                             <StatusBadge status={m.status} />
                           </td>
                           <td className="no-print" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <div style={{ display: 'inline-flex', gap: 4 }}>
-                              {m.remaining > 0 && (
+                            {canEdit ? (
+                              <div style={{ display: 'inline-flex', gap: 4 }}>
+                                {m.remaining > 0 && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-emerald btn-sm"
+                                    onClick={() => onPayInvoice(inv)}
+                                    title="Record payment"
+                                  >
+                                    <Wallet size={13} /> Pay
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  className="btn btn-emerald btn-sm"
-                                  onClick={() => onPayInvoice(inv)}
-                                  title="Record payment"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => onEditInvoice(inv)}
+                                  title="Edit invoice"
                                 >
-                                  <Wallet size={13} /> Pay
+                                  <Pencil size={14} />
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={() => onEditInvoice(inv)}
-                                title="Edit invoice"
-                              >
-                                <Pencil size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-danger-ghost btn-sm"
-                                onClick={() => onDeleteInvoice(inv.id)}
-                                title="Delete invoice"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger-ghost btn-sm"
+                                  onClick={() => onDeleteInvoice(inv.id)}
+                                  title="Delete invoice"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: 11.5, color: '#94a3b8' }}>Read only</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -459,9 +474,11 @@ export function CompanyView({
                 <p style={{ marginBottom: 12 }}>
                   No "Selling To" companies added under <strong>{company.name}</strong> yet.
                 </p>
-                <button type="button" className="btn btn-primary" onClick={onAddSellingTo}>
-                  <Plus size={16} /> Add First Selling To Company
-                </button>
+                {canEdit && (
+                  <button type="button" className="btn btn-primary" onClick={onAddSellingTo}>
+                    <Plus size={16} /> Add First Selling To Company
+                  </button>
+                )}
               </div>
             ) : (
               <div className="selling-grid">
@@ -478,24 +495,26 @@ export function CompanyView({
                             {buyer.phone ? ` · ${buyer.phone}` : ''}
                           </div>
                         </div>
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => onEditSellingTo(buyer)}
-                            title="Edit buyer"
-                          >
-                            <Pencil size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger-ghost btn-sm"
-                            onClick={() => onDeleteSellingTo(buyer.id)}
-                            title="Delete buyer"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
+                        {canEdit && (
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => onEditSellingTo(buyer)}
+                              title="Edit buyer"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger-ghost btn-sm"
+                              onClick={() => onDeleteSellingTo(buyer.id)}
+                              title="Delete buyer"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       <div className="buyer-metrics-strip">
@@ -533,13 +552,15 @@ export function CompanyView({
                           <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>
                             Monthly Sales / Invoices ({buyer.entries?.length || 0})
                           </span>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => onAddSellingEntry(buyer)}
-                          >
-                            <Plus size={13} /> Add Sale
-                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => onAddSellingEntry(buyer)}
+                            >
+                              <Plus size={13} /> Add Sale
+                            </button>
+                          )}
                         </div>
 
                         {(buyer.entries || []).length === 0 ? (
@@ -604,31 +625,33 @@ export function CompanyView({
                                         {formatCurrency(em.remaining, currency)}
                                       </strong>
                                     </div>
-                                    <div style={{ display: 'flex', gap: 4 }}>
-                                      {em.remaining > 0 && (
+                                    {canEdit && (
+                                      <div style={{ display: 'flex', gap: 4 }}>
+                                        {em.remaining > 0 && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-emerald btn-sm"
+                                            onClick={() => onPaySellingEntry(buyer, entry)}
+                                          >
+                                            Pay
+                                          </button>
+                                        )}
                                         <button
                                           type="button"
-                                          className="btn btn-emerald btn-sm"
-                                          onClick={() => onPaySellingEntry(buyer, entry)}
+                                          className="btn btn-ghost btn-sm"
+                                          onClick={() => onEditSellingEntry(buyer, entry)}
                                         >
-                                          Pay
+                                          <Pencil size={12} />
                                         </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        className="btn btn-ghost btn-sm"
-                                        onClick={() => onEditSellingEntry(buyer, entry)}
-                                      >
-                                        <Pencil size={12} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn btn-danger-ghost btn-sm"
-                                        onClick={() => onDeleteSellingEntry(buyer.id, entry.id)}
-                                      >
-                                        <Trash2 size={12} />
-                                      </button>
-                                    </div>
+                                        <button
+                                          type="button"
+                                          className="btn btn-danger-ghost btn-sm"
+                                          onClick={() => onDeleteSellingEntry(buyer.id, entry.id)}
+                                        >
+                                          <Trash2 size={12} />
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               );

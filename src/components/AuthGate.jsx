@@ -1,13 +1,10 @@
 import React, { useState } from 'react';
-import { Lock, Mail, KeyRound, ShieldCheck, ArrowRight, CheckCircle2 } from 'lucide-react';
-import { ALLOWED_EMAILS, isEmailAllowed, supabase } from '../lib/supabase';
+import { Mail, ShieldCheck, ArrowRight, CheckCircle2, KeyRound } from 'lucide-react';
 
-export function AuthGate({ siteName, siteTagline, externalError }) {
-  const [authMode, setAuthMode] = useState('otp'); // 'otp' | 'password'
-  const [email, setEmail] = useState(ALLOWED_EMAILS[0] || '');
-  const [password, setPassword] = useState('');
+export function AuthGate({ siteName, siteTagline, externalError, onAuthenticated }) {
+  const [email, setEmail] = useState('');
   const [otpSent, setOtpSent] = useState(false);
-  const [otpToken, setOtpToken] = useState('');
+  const [otpCode, setOtpCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(externalError || '');
   const [info, setInfo] = useState('');
@@ -16,29 +13,26 @@ export function AuthGate({ siteName, siteTagline, externalError }) {
     e.preventDefault();
     setError('');
     setInfo('');
-
     const cleanEmail = email.trim().toLowerCase();
-    if (!isEmailAllowed(cleanEmail)) {
-      setError('This email is not authorized to access this trading portal.');
-      return;
-    }
+    if (!cleanEmail) return;
 
     setLoading(true);
     try {
-      const { error: otpError } = await supabase.auth.signInWithOtp({
-        email: cleanEmail,
-        options: {
-          emailRedirectTo: window.location.origin + window.location.pathname,
-        },
+      const res = await fetch('/api/auth/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: cleanEmail }),
       });
-      if (otpError) {
-        setError(otpError.message);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || 'Could not send OTP.');
       } else {
         setOtpSent(true);
-        setInfo(`Login link / OTP sent to ${cleanEmail}. Check your inbox!`);
+        setInfo(data.message || `6-digit OTP sent to ${cleanEmail}.`);
       }
-    } catch (err) {
-      setError(err?.message || 'Failed to send login email.');
+    } catch {
+      setError('Network error while contacting server.');
     } finally {
       setLoading(false);
     }
@@ -48,47 +42,25 @@ export function AuthGate({ siteName, siteTagline, externalError }) {
     e.preventDefault();
     setError('');
     const cleanEmail = email.trim().toLowerCase();
-    if (!otpToken.trim()) return;
+    const cleanCode = otpCode.trim();
+    if (!cleanCode) return;
 
     setLoading(true);
     try {
-      const { error: verifyErr } = await supabase.auth.verifyOtp({
-        email: cleanEmail,
-        token: otpToken.trim(),
-        type: 'email',
+      const res = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: cleanEmail, code: cleanCode }),
       });
-      if (verifyErr) {
-        setError(verifyErr.message);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.user) {
+        setError(data.error || 'Invalid OTP code.');
+      } else {
+        onAuthenticated(data.user);
       }
-    } catch (err) {
-      setError(err?.message || 'Invalid or expired OTP code.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handlePasswordLogin = async (e) => {
-    e.preventDefault();
-    setError('');
-    setInfo('');
-
-    const cleanEmail = email.trim().toLowerCase();
-    if (!isEmailAllowed(cleanEmail)) {
-      setError('This email is not authorized to access this trading portal.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const { error: signInErr } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password,
-      });
-      if (signInErr) {
-        setError(signInErr.message);
-      }
-    } catch (err) {
-      setError(err?.message || 'Login failed.');
+    } catch {
+      setError('Network error while verifying OTP.');
     } finally {
       setLoading(false);
     }
@@ -109,38 +81,7 @@ export function AuthGate({ siteName, siteTagline, externalError }) {
 
         <div className="auth-security-note">
           <ShieldCheck size={16} color="#059669" />
-          <span>
-            Protected Portal · Supabase Auth
-            {ALLOWED_EMAILS.length > 0 ? ` · Restricted to ${ALLOWED_EMAILS.join(', ')}` : ''}
-          </span>
-        </div>
-
-        <div className="pill-tabs" style={{ width: '100%', marginBottom: 16 }}>
-          <button
-            type="button"
-            className={`pill-tab ${authMode === 'otp' ? 'active' : ''}`}
-            style={{ flex: 1, justifyContent: 'center' }}
-            onClick={() => {
-              setAuthMode('otp');
-              setError('');
-              setInfo('');
-            }}
-          >
-            <Mail size={14} /> Email OTP / Link
-          </button>
-          <button
-            type="button"
-            className={`pill-tab ${authMode === 'password' ? 'active' : ''}`}
-            style={{ flex: 1, justifyContent: 'center' }}
-            onClick={() => {
-              setAuthMode('password');
-              setOtpSent(false);
-              setError('');
-              setInfo('');
-            }}
-          >
-            <KeyRound size={14} /> Password
-          </button>
+          <span>Admin-Approved Email OTP Login · Role-Based Access</span>
         </div>
 
         {error && <div className="auth-alert auth-alert-error">{error}</div>}
@@ -151,79 +92,79 @@ export function AuthGate({ siteName, siteTagline, externalError }) {
           </div>
         )}
 
-        {authMode === 'otp' ? (
-          otpSent ? (
-            <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="field">
-                <label>Enter 6-Digit Email OTP (or click the Magic Link in your email)</label>
-                <input
-                  className="input"
-                  placeholder="123456"
-                  value={otpToken}
-                  onChange={(e) => setOtpToken(e.target.value)}
-                  autoFocus
-                />
-              </div>
-              <button type="submit" className="btn btn-primary" disabled={loading} style={{ justifyContent: 'center' }}>
-                {loading ? 'Verifying...' : 'Verify OTP & Open Dashboard'}
-              </button>
+        {otpSent ? (
+          <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+            <div className="field">
+              <label>Enter 6-Digit OTP sent to {email.trim().toLowerCase()}</label>
+              <input
+                className="input"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                placeholder="e.g. 482910"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                style={{ fontSize: 18, letterSpacing: '0.25em', fontWeight: 700, textAlign: 'center' }}
+                autoFocus
+              />
+            </div>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={loading || otpCode.length < 6}
+              style={{ justifyContent: 'center' }}
+            >
+              <KeyRound size={15} /> {loading ? 'Verifying...' : 'Verify OTP & Open Dashboard'}
+            </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => {
                   setOtpSent(false);
-                  setOtpToken('');
+                  setOtpCode('');
                   setInfo('');
+                  setError('');
                 }}
               >
-                Use another email or resend
+                Change Email
               </button>
-            </form>
-          ) : (
-            <form onSubmit={handleSendOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div className="field">
-                <label>Authorized Email Address</label>
-                <input
-                  type="email"
-                  required
-                  className="input"
-                  placeholder="you@gmail.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <button type="submit" className="btn btn-primary" disabled={loading} style={{ justifyContent: 'center' }}>
-                {loading ? 'Sending...' : 'Send Login Link / OTP'} <ArrowRight size={15} />
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={loading}
+                onClick={handleSendOtp}
+              >
+                Resend OTP
               </button>
-            </form>
-          )
+            </div>
+          </form>
         ) : (
-          <form onSubmit={handlePasswordLogin} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <form onSubmit={handleSendOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="field">
-              <label>Email Address</label>
+              <label>Your Authorized Email Address</label>
               <input
                 type="email"
                 required
                 className="input"
-                placeholder="you@gmail.com"
+                placeholder="Enter your email ID"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                autoFocus
               />
             </div>
-            <div className="field">
-              <label>Password</label>
-              <input
-                type="password"
-                required
-                className="input"
-                placeholder="Enter password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" disabled={loading} style={{ justifyContent: 'center' }}>
-              <Lock size={15} /> {loading ? 'Signing in...' : 'Sign In'}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={loading}
+              style={{ justifyContent: 'center' }}
+            >
+              <Mail size={15} /> {loading ? 'Sending OTP...' : 'Send 6-Digit Login OTP'}{' '}
+              <ArrowRight size={15} />
             </button>
+            <p style={{ margin: 0, fontSize: 12, color: '#64748b', lineHeight: 1.45 }}>
+              Only the <strong>Admin</strong> and users approved by the Admin receive an OTP from the Admin&apos;s mail.
+            </p>
           </form>
         )}
       </div>

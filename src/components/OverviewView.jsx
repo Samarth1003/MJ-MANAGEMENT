@@ -18,6 +18,7 @@ export function OverviewView({
   siteTagline,
   portfolio,
   currency,
+  canEdit = true,
   onSelectCompany,
   onAddCompany,
   onQuickAddInvoice,
@@ -32,16 +33,23 @@ export function OverviewView({
           <h1>
             <TrendingUp size={24} color="#4f46e5" />
             {siteName} — Command Overview
+            {!canEdit && (
+              <span className="tag-chip" style={{ background: '#fffbeb', color: '#b45309' }}>
+                View Only
+              </span>
+            )}
           </h1>
           <p>
             {siteTagline} · Automated Remaining &amp; Total Payment Tracker across all companies
           </p>
         </div>
-        <div className="topbar-actions">
-          <button type="button" className="btn btn-primary" onClick={onAddCompany}>
-            <Plus size={16} /> Add New Company
-          </button>
-        </div>
+        {canEdit && (
+          <div className="topbar-actions">
+            <button type="button" className="btn btn-primary" onClick={onAddCompany}>
+              <Plus size={16} /> Add New Company
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Portfolio KPI Cards */}
@@ -138,9 +146,11 @@ export function OverviewView({
             Click any company to manage monthly invoices, Selling To companies, and live payment charts
           </p>
         </div>
-        <button type="button" className="btn btn-sm" onClick={onAddCompany}>
-          <Plus size={14} /> Add Company
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-sm" onClick={onAddCompany}>
+            <Plus size={14} /> Add Company
+          </button>
+        )}
       </div>
 
       <div className="company-cards-grid">
@@ -215,20 +225,24 @@ export function OverviewView({
                 style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}
                 onClick={(e) => e.stopPropagation()}
               >
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={() => onQuickAddInvoice(company)}
-                >
-                  <Plus size={13} /> Invoice
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => onQuickAddSellingTo(company)}
-                >
-                  <Plus size={13} /> Selling To
-                </button>
+                {canEdit && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => onQuickAddInvoice(company)}
+                    >
+                      <Plus size={13} /> Invoice
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => onQuickAddSellingTo(company)}
+                    >
+                      <Plus size={13} /> Selling To
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
