@@ -648,6 +648,8 @@ function TradingDashboard({ user, isCloudAuth, onLogout }) {
               portfolio={portfolio}
               currency={data.currency}
               canEdit={canEdit}
+              isAdmin={isAdmin}
+              onOpenAdminUsers={() => setModal({ type: 'admin-users' })}
               onSelectCompany={(id) => setSelectedView(id)}
               onAddCompany={() => setModal({ type: 'company' })}
               onQuickAddInvoice={(company) => setModal({ type: 'invoice', company })}

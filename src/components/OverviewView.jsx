@@ -8,6 +8,7 @@ import {
   Building2,
   FileText,
   TrendingUp,
+  Users,
 } from 'lucide-react';
 import { ACCENT_PALETTES } from '../data/initialData';
 import { formatCurrency } from '../utils/calculations';
@@ -19,6 +20,8 @@ export function OverviewView({
   portfolio,
   currency,
   canEdit = true,
+  isAdmin = false,
+  onOpenAdminUsers,
   onSelectCompany,
   onAddCompany,
   onQuickAddInvoice,
@@ -43,11 +46,18 @@ export function OverviewView({
             {siteTagline} · Automated Remaining &amp; Total Payment Tracker across all companies
           </p>
         </div>
-        {canEdit && (
+        {(canEdit || isAdmin) && (
           <div className="topbar-actions">
-            <button type="button" className="btn btn-primary" onClick={onAddCompany}>
-              <Plus size={16} /> Add New Company
-            </button>
+            {isAdmin && (
+              <button type="button" className="btn" onClick={onOpenAdminUsers}>
+                <Users size={16} /> Users &amp; Rights
+              </button>
+            )}
+            {canEdit && (
+              <button type="button" className="btn btn-primary" onClick={onAddCompany}>
+                <Plus size={16} /> Add New Company
+              </button>
+            )}
           </div>
         )}
       </div>
